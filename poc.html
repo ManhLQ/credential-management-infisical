@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Infisical PoC — Binary Intake & Restoration</title>
+<style>
+  :root {
+    --bg: #0d0f12;
+    --surface: #161a20;
+    --surface2: #1e232b;
+    --border: rgba(255,255,255,0.08);
+    --border-active: rgba(255,255,255,0.18);
+    --text: #e8eaed;
+    --muted: #7a8290;
+    --accent: #3b82f6;
+    --accent-dim: rgba(59,130,246,0.15);
+    --success: #22c55e;
+    --success-dim: rgba(34,197,94,0.12);
+    --danger: #ef4444;
+    --danger-dim: rgba(239,68,68,0.12);
+    --warn: #f59e0b;
+    --warn-dim: rgba(245,158,11,0.12);
+    --mono: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+    --sans: 'Inter', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; line-height: 1.6; }
+  body { min-height: 100vh; padding: 2rem 1rem; }
+
+  .shell { max-width: 860px; margin: 0 auto; }
+
+  .topbar {
+    display: flex; align-items: center; gap: 12px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 1.25rem; margin-bottom: 2rem;
+  }
+  .logo {
+    width: 32px; height: 32px; border-radius: 8px;
+    background: var(--accent); display: flex; align-items: center;
+    justify-content: center; font-weight: 700; font-size: 13px; color: #fff; flex-shrink: 0;
+  }
+  .topbar h1 { font-size: 15px; font-weight: 600; letter-spacing: 0.01em; }
+  .topbar span { font-size: 12px; color: var(--muted); margin-left: auto; font-family: var(--mono); }
+
+ .tabs { display: flex; gap: 4px; margin-bottom: 1.5rem; }
+  .tab {
+    padding: 6px 16px; border-radius: 6px; border: none; background: transparent;
+    color: var(--muted); cursor: pointer; font-size: 13px; font-family: var(--sans);
+    transition: all 0.15s;
+  }
+  .tab.active { background: var(--surface2); color: var(--text); }
+  .tab:hover:not(.active) { color: var(--text); }
+
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1.5rem;
+    margin-bottom: 1rem;
+  }
+  .card-title {
+    font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--muted); margin-bottom: 1rem;
+  }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+  @media(max-width:600px) { .grid-2,.grid-3 { grid-template-columns: 1fr; } }
+
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .field input, .field select, .field textarea {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 6px; color: var(--text); font-family: var(--sans);
+    font-size: 13px; padding: 8px 10px; outline: none; transition: border 0.15s;
+  }
+  .field input:focus, .field select:focus, .field textarea:focus {
+    border-color: var(--accent);
+  }
+  .field textarea { resize: vertical; min-height: 90px; font-family: var(--mono); font-size: 12px; }
+  .field select option { background: var(--surface2); }
+
+  .payload-switch { display: flex; gap: 8px; margin-bottom: 10px; }
+  .psw-btn {
+    padding: 4px 12px; border-radius: 5px; border: 1px solid var(--border);
+    background: transparent; color: var(--muted); cursor: pointer; font-size: 12px;
+    transition: all 0.15s;
+  }
+  .psw-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+
+  .dropzone {
+    border: 1.5px dashed var(--border-active); border-radius: 8px;
+    padding: 2rem 1rem; text-align: center; cursor: pointer;
+    transition: all 0.2s; color: var(--muted);
+  }
+  .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: var(--accent-dim); color: var(--accent); }
+  .dropzone .dz-icon { font-size: 28px; margin-bottom: 8px; }
+  .dropzone .dz-label { font-size: 13px; }
+  .dropzone .dz-sub { font-size: 11px; margin-top: 4px; opacity: 0.6; }
+  #fileInput { display: none; }
+  .file-chosen {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--success-dim); border: 1px solid rgba(34,197,94,0.25);
+    border-radius: 6px; padding: 8px 12px; margin-top: 8px; font-size: 12px;
+  }
+  .file-chosen .fc-name { font-family: var(--mono); color: var(--success); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-chosen .fc-size { color: var(--muted); }
+  .file-chosen .fc-clear { cursor: pointer; color: var(--muted); margin-left: auto; font-size: 16px; line-height: 1; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 9px 20px; border-radius: 7px; border: none; cursor: pointer;
+    font-size: 13px; font-weight: 500; font-family: var(--sans); transition: all 0.15s;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: #2563eb; }
+  .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-outline { background: transparent; border: 1px solid var(--border-active); color: var(--text); }
+  .btn-outline:hover { background: var(--surface2); }
+  .btn-danger { background: var(--danger-dim); border: 1px solid rgba(239,68,68,0.3); color: var(--danger); }
+
+  .actions { display: flex; gap: 10px; align-items: center; margin-top: 1.25rem; }
+
+  .log {
+    background: #090b0e; border: 1px solid var(--border);
+    border-radius: 8px; padding: 1rem; min-height: 80px; max-height: 320px;
+    overflow-y: auto; font-family: var(--mono); font-size: 12px; line-height: 1.8;
+  }
+  .log-entry { display: flex; gap: 10px; }
+  .log-ts { color: var(--muted); flex-shrink: 0; }
+  .log-ok { color: var(--success); }
+  .log-err { color: var(--danger); }
+  .log-warn { color: var(--warn); }
+  .log-info { color: #60a5fa; }
+  .log-dim { color: var(--muted); }
+
+  .badge {
+    display: inline-block; font-size: 10px; font-weight: 600; letter-spacing: 0.05em;
+    padding: 2px 7px; border-radius: 4px; text-transform: uppercase;
+  }
+  .badge-ok { background: var(--success-dim); color: var(--success); }
+  .badge-err { background: var(--danger-dim); color: var(--danger); }
+  .badge-warn { background: var(--warn-dim); color: var(--warn); }
+
+  .result-block {
+    background: var(--surface2); border-radius: 8px; padding: 1rem;
+    font-family: var(--mono); font-size: 12px; word-break: break-all;
+    border-left: 3px solid var(--accent); margin-top: 12px; color: #94bfff;
+  }
+  .result-block.ok { border-color: var(--success); color: var(--success); }
+  .result-block.err { border-color: var(--danger); color: var(--danger); }
+
+  .spinner {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.2);
+    border-top-color: #fff; animation: spin 0.6s linear infinite; display: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .tip {
+    font-size: 11px; color: var(--muted); background: var(--surface2);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px 12px; margin-top: 8px;
+  }
+  .tip code { font-family: var(--mono); color: #94bfff; }
+  hr.divider { border: none; border-top: 1px solid var(--border); margin: 1.25rem 0; }
+
+  .restore-row { display: flex; gap: 10px; align-items: flex-end; }
+  .restore-row .field { flex: 1; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <div class="topbar">
+    <div class="logo">IS</div>
+    <h1>Infisical Binary PoC</h1>
+    <span>Phase 0 — Local Validation</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('intake')">⬆ Intake</button>
+    <button class="tab" onclick="switchTab('restore')">⬇ Restore</button>
+    <button class="tab" onclick="switchTab('log')">⬡ Audit Log</button>
+  </div>
+
+  <!-- ===== INTAKE PANEL ===== -->
+  <div id="panel-intake" class="panel active">
+
+    <div class="card">
+      <div class="card-title">Connection</div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Infisical URL</label>
+          <input id="c-url" type="url" value="http://localhost:8008" placeholder="http://localhost:8008" />
+        </div>
+        <div class="field">
+          <label>Project ID</label>
+          <input id="c-project" type="text" placeholder="abc123…" />
+        </div>
+        <div class="field">
+          <label>Client ID</label>
+          <input id="c-clientid" type="text" placeholder="machine-identity-client-id" />
+        </div>
+        <div class="field">
+          <label>Client Secret</label>
+          <input id="c-secret" type="password" placeholder="••••••••••••" />
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn btn-outline" onclick="testConnection()">Test Connection</button>
+        <div class="spinner" id="spin-conn"></div>
+        <span id="conn-status" style="font-size:12px;color:var(--muted);"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Context</div>
+      <div class="grid-3">
+        <div class="field" style="grid-column: span 1;">
+          <label>Secret Name</label>
+          <input id="ctx-name" type="text" placeholder="MY_CERT" />
+        </div>
+        <div class="field">
+          <label>Environment</label>
+          <select id="ctx-env">
+            <option value="dev">dev</option>
+            <option value="staging">staging</option>
+            <option value="prod">prod</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Path</label>
+          <input id="ctx-path" type="text" value="/" placeholder="/ios/certs" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Payload</div>
+      <div class="payload-switch">
+        <button class="psw-btn active" id="psw-file" onclick="switchPayload('file')">Binary File</button>
+        <button class="psw-btn" id="psw-text" onclick="switchPayload('text')">Plain Text</button>
+      </div>
+
+      <div id="pane-file">
+        <div class="dropzone" id="dropzone" onclick="document.getElementById('fileInput').click()"
+             ondragover="dzOver(event)" ondragleave="dzLeave()" ondrop="dzDrop(event)">
+          <div class="dz-icon">⬆</div>
+          <div class="dz-label">Drop file here or click to browse</div>
+          <div class="dz-sub">Certificates, provisioning profiles, keystores, etc.</div>
+        </div>
+        <input type="file" id="fileInput" onchange="fileChosen(this.files[0])" />
+        <div id="file-info"></div>
+      </div>
+
+      <div id="pane-text" style="display:none;">
+        <div class="field">
+          <label>Secret Value</label>
+          <textarea id="txt-value" placeholder="Paste secret value here…"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Metadata</div>
+      <div class="grid-3">
+        <div class="field">
+          <label>Expires At (ISO 8601)</label>
+          <input id="meta-expires" type="datetime-local" />
+        </div>
+        <div class="field">
+          <label>Contact Role</label>
+          <input id="meta-contact" type="text" placeholder="mobile-dev" />
+        </div>
+        <div class="field">
+          <label>Tier</label>
+          <select id="meta-tier">
+            <option value="standard">standard</option>
+            <option value="critical">critical</option>
+            <option value="sensitive">sensitive</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:10px;align-items:center;">
+      <button class="btn btn-primary" onclick="submitSecret()" id="btn-submit">
+        <span>Push to Infisical</span>
+        <div class="spinner" id="spin-submit" style="display:none;"></div>
+      </button>
+      <button class="btn btn-outline" onclick="dryRun()">Dry Run (preview payload)</button>
+    </div>
+
+    <div id="intake-result" style="margin-top:12px;"></div>
+
+    <div class="tip" style="margin-top:1rem;">
+      Storage flow: <code>Binary → Base64 encode → SHA-256 checksum → push /api/v4/secrets/{name}</code> with metadata tags.
+      Restoration verifies the checksum before writing the file.
+    </div>
+  </div>
+
+  <!-- ===== RESTORE PANEL ===== -->
+  <div id="panel-restore" class="panel">
+
+    <div class="card">
+      <div class="card-title">Connection</div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Infisical URL</label>
+          <input id="r-url" type="url" value="http://localhost:8008" />
+        </div>
+        <div class="field">
+          <label>Project ID</label>
+          <input id="r-project" type="text" placeholder="abc123…" />
+        </div>
+        <div class="field">
+          <label>Client ID</label>
+          <input id="r-clientid" type="text" />
+        </div>
+        <div class="field">
+          <label>Client Secret</label>
+          <input id="r-secret" type="password" placeholder="••••••••••••" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Secret to Restore</div>
+      <div class="grid-3">
+        <div class="field">
+          <label>Secret Name</label>
+          <input id="r-name" type="text" placeholder="MY_CERT" />
+        </div>
+        <div class="field">
+          <label>Environment</label>
+          <select id="r-env">
+            <option value="dev">dev</option>
+            <option value="staging">staging</option>
+            <option value="prod">prod</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Path</label>
+          <input id="r-path" type="text" value="/" placeholder="/" />
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" onclick="restoreSecret()" id="btn-restore">Fetch &amp; Restore</button>
+        <div class="spinner" id="spin-restore"></div>
+      </div>
+    </div>
+
+    <div id="restore-result" style="margin-top:12px;"></div>
+    <div id="restore-download" style="margin-top:10px;"></div>
+
+    <div class="tip">
+      Restore flow: <code>fetch secret → base64 decode → sha256 verify vs stored checksum → download file</code>.
+      A mismatch halts restoration and logs the error.
+    </div>
+  </div>
+
+  <!-- ===== LOG PANEL ===== -->
+  <div id="panel-log" class="panel">
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <div class="card-title" style="margin-bottom:0;">Audit Log</div>
+        <button class="btn btn-outline" style="padding:4px 12px;font-size:11px;" onclick="clearLog()">Clear</button>
+      </div>
+      <div class="log" id="audit-log"><div class="log-entry"><span class="log-dim">— audit log ready —</span></div></div>
+    </div>
+  </div>
+
+</div><!-- /shell -->
+
+<script>
+// ─── State ────────────────────────────────────────────────────────────────────
+let selectedFile = null;
+let authToken = null;
+let authTokenExpiry = 0;
+
+// ─── Tab switching ─────────────────────────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t,i) => {
+    const ids = ['intake','restore','log'];
+    t.classList.toggle('active', ids[i] === name);
+  });
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-' + name).classList.add('active');
+}
+
+// ─── Payload switch ────────────────────────────────────────────────────────────
+function switchPayload(mode) {
+  document.getElementById('pane-file').style.display = mode === 'file' ? '' : 'none';
+  document.getElementById('pane-text').style.display = mode === 'text' ? '' : 'none';
+  document.getElementById('psw-file').classList.toggle('active', mode === 'file');
+  document.getElementById('psw-text').classList.toggle('active', mode === 'text');
+}
+
+// ─── Dropzone ─────────────────────────────────────────────────────────────────
+function dzOver(e) { e.preventDefault(); document.getElementById('dropzone').classList.add('drag'); }
+function dzLeave() { document.getElementById('dropzone').classList.remove('drag'); }
+function dzDrop(e) {
+  e.preventDefault(); dzLeave();
+  if (e.dataTransfer.files[0]) fileChosen(e.dataTransfer.files[0]);
+}
+function fileChosen(file) {
+  if (!file) return;
+  selectedFile = file;
+  const info = document.getElementById('file-info');
+  info.innerHTML = `<div class="file-chosen">
+    <span class="fc-name">${esc(file.name)}</span>
+    <span class="fc-size">${fmtSize(file.size)}</span>
+    <span class="fc-clear" onclick="clearFile()">✕</span>
+  </div>`;
+}
+function clearFile() {
+  selectedFile = null;
+  document.getElementById('file-info').innerHTML = '';
+  document.getElementById('fileInput').value = '';
+}
+
+// ─── Crypto helpers ────────────────────────────────────────────────────────────
+async function sha256Hex(buffer) {
+  const hashBuf = await crypto.subtle.digest('SHA-256', buffer);
+  return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2,'0')).join('');
+}
+
+function bufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+function base64ToBuffer(b64) {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
+
+// ─── Auth ──────────────────────────────────────────────────────────────────────
+async function getToken(url, clientId, clientSecret) {
+  if (authToken && Date.now() < authTokenExpiry) return authToken;
+  const res = await fetch(`${url}/api/v1/auth/universal-auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ clientId, clientSecret })
+  });
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(`Auth failed (${res.status}): ${err}`);
+  }
+  const data = await res.json();
+  authToken = data.accessToken;
+  authTokenExpiry = Date.now() + (data.expiresIn || 7200) * 1000 - 30000;
+  return authToken;
+}
+
+// ─── Test Connection ───────────────────────────────────────────────────────────
+async function testConnection() {
+  const url = v('c-url'), cid = v('c-clientid'), csec = v('c-secret');
+  if (!url || !cid || !csec) { setConnStatus('Fill URL, Client ID and Secret first', 'warn'); return; }
+  spin('spin-conn', true);
+  setConnStatus('Authenticating…', 'info');
+  try {
+    authToken = null;
+    await getToken(url, cid, csec);
+    setConnStatus('Connected ✓', 'ok');
+    log('info', `Auth OK → ${url}`);
+  } catch(e) {
+    setConnStatus('Failed: ' + e.message, 'err');
+    log('err', 'Auth failed: ' + e.message);
+  } finally { spin('spin-conn', false); }
+}
+
+function setConnStatus(msg, type) {
+  const el = document.getElementById('conn-status');
+  const colors = { ok: 'var(--success)', err: 'var(--danger)', warn: 'var(--warn)', info: '#60a5fa' };
+  el.style.color = colors[type] || 'var(--muted)';
+  el.textContent = msg;
+}
+
+// ─── Dry Run ───────────────────────────────────────────────────────────────────
+async function dryRun() {
+  const result = document.getElementById('intake-result');
+  try {
+    const payload = await buildPayload();
+    result.innerHTML = `<div class="result-block"><strong style="color:var(--muted);font-size:11px;">DRY RUN PAYLOAD (no secret value sent)</strong><br/><br/>${esc(JSON.stringify({secretName: payload.secretName, secretComment: payload.secretComment, metadata_keys: Object.keys(payload.secretComment ? JSON.parse(payload.secretComment||'{}') : {}), value_preview: '[BASE64 ' + (payload.secretValue?.length || 0) + ' chars]'}, null, 2))}</div>`;
+    log('info', 'Dry run generated');
+  } catch(e) {
+    result.innerHTML = `<div class="result-block err">${esc(e.message)}</div>`;
+  }
+}
+
+// ─── Build Payload ─────────────────────────────────────────────────────────────
+async function buildPayload() {
+  const name = v('ctx-name');
+  if (!name) throw new Error('Secret Name is required');
+
+  let b64value, checksum, filename, isBinary;
+
+  const isFileMode = document.getElementById('psw-file').classList.contains('active');
+  if (isFileMode) {
+    if (!selectedFile) throw new Error('No file selected');
+    const buf = await selectedFile.arrayBuffer();
+    b64value = bufferToBase64(buf);
+    checksum = await sha256Hex(buf);
+    filename = selectedFile.name;
+    isBinary = true;
+  } else {
+    const txt = v('txt-value');
+    if (!txt) throw new Error('Secret value is empty');
+    const enc = new TextEncoder().encode(txt);
+    b64value = btoa(txt);
+    checksum = await sha256Hex(enc.buffer);
+    filename = name + '.txt';
+    isBinary = false;
+  }
+
+  const meta = {
+    sha256: checksum,
+    filename,
+    is_binary: isBinary,
+    contact_role: v('meta-contact') || '',
+    tier: v('meta-tier') || 'standard',
+    ...(v('meta-expires') ? { expires_at: new Date(v('meta-expires')).toISOString() } : {})
+  };
+
+  return {
+    secretName: name,
+    secretValue: b64value,
+    secretComment: JSON.stringify(meta),
+    type: 'shared',
+    skipMultilineEncoding: true
+  };
+}
+
+// ─── Submit ────────────────────────────────────────────────────────────────────
+async function submitSecret() {
+  const url = v('c-url'), cid = v('c-clientid'), csec = v('c-secret');
+  const project = v('c-project'), env = v('ctx-env'), path = v('ctx-path') || '/';
+  const result = document.getElementById('intake-result');
+
+  if (!url || !cid || !csec || !project) {
+    result.innerHTML = `<div class="result-block err">Connection fields (URL, Project ID, Client ID, Client Secret) are required.</div>`;
+    return;
+  }
+
+  spin('spin-submit', true);
+  document.getElementById('btn-submit').disabled = true;
+  result.innerHTML = '';
+
+  try {
+    const payload = await buildPayload();
+    log('info', `Encoding ${payload.secretName} → Base64 (${payload.secretValue.length} chars)`);
+
+    const meta = JSON.parse(payload.secretComment);
+    log('ok', `SHA-256: ${meta.sha256}`);
+
+    const token = await getToken(url, cid, csec);
+    log('info', 'Token acquired, pushing secret…');
+
+    // Infisical v4 API: POST /api/v4/secrets/:secretName
+    const apiRes = await fetch(`${url}/api/v4/secrets/${encodeURIComponent(payload.secretName)}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + token
+      },
+      body: JSON.stringify({
+        projectId: project,
+        environment: env,
+        secretPath: path,
+        secretValue: payload.secretValue,
+        secretComment: payload.secretComment,
+        type: 'shared',
+        skipMultilineEncoding: true
+      })
+    });
+
+    const body = await apiRes.json();
+    if (!apiRes.ok) throw new Error(body.message || JSON.stringify(body));
+
+    log('ok', `Secret "${payload.secretName}" pushed → ${env}${path}`);
+    result.innerHTML = `<div class="result-block ok">✓ Secret pushed successfully.<br/>Name: ${esc(payload.secretName)} | Env: ${esc(env)} | Path: ${esc(path)}<br/>SHA-256: ${esc(meta.sha256)}<br/>File: ${esc(meta.filename)}</div>`;
+
+  } catch(e) {
+    log('err', 'Push failed: ' + e.message);
+    result.innerHTML = `<div class="result-block err">✗ ${esc(e.message)}</div>`;
+  } finally {
+    spin('spin-submit', false);
+    document.getElementById('btn-submit').disabled = false;
+  }
+}
+
+// ─── Restore ───────────────────────────────────────────────────────────────────
+async function restoreSecret() {
+  const url = v('r-url'), cid = v('r-clientid'), csec = v('r-secret');
+  const project = v('r-project'), name = v('r-name'), env = v('r-env'), path = v('r-path') || '/';
+  const result = document.getElementById('restore-result');
+  const dlArea = document.getElementById('restore-download');
+  result.innerHTML = ''; dlArea.innerHTML = '';
+
+  if (!url || !cid || !csec || !project || !name) {
+    result.innerHTML = `<div class="result-block err">All connection fields and Secret Name are required.</div>`;
+    return;
+  }
+
+  spin('spin-restore', true);
+  document.getElementById('btn-restore').disabled = true;
+  log('info', `Restoring "${name}" from ${env}${path}`);
+
+  try {
+    const token = await getToken(url, cid, csec);
+
+    const res = await fetch(`${url}/api/v4/secrets/${encodeURIComponent(name)}?projectId=${project}&environment=${env}&secretPath=${encodeURIComponent(path)}&type=shared`, {
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || JSON.stringify(data));
+
+    const secret = data.secret;
+    if (!secret?.secretValue) throw new Error('No secret value returned');
+
+    // Parse metadata from comment
+    let meta = {};
+    try { meta = JSON.parse(secret.secretComment || '{}'); } catch(_) {}
+
+    const b64 = secret.secretValue;
+    const buf = base64ToBuffer(b64);
+    const computedHash = await sha256Hex(buf);
+
+    log('info', `Fetched. Computed SHA-256: ${computedHash}`);
+    if (meta.sha256) log('info', `Stored  SHA-256: ${meta.sha256}`);
+
+    // Integrity check
+    if (meta.sha256 && computedHash !== meta.sha256) {
+      log('err', `INTEGRITY FAILURE: hash mismatch!`);
+      result.innerHTML = `<div class="result-block err">✗ INTEGRITY CHECK FAILED<br/>Expected: ${esc(meta.sha256)}<br/>Got:      ${esc(computedHash)}<br/>File NOT written.</div>`;
+      return;
+    }
+
+    log('ok', `Checksum OK ✓ — restoring as "${meta.filename || name}"`);
+
+    // Trigger browser download
+    const filename = meta.filename || name;
+    const blob = new Blob([buf]);
+    const objUrl = URL.createObjectURL(blob);
+
+    result.innerHTML = `<div class="result-block ok">✓ Integrity verified.<br/>SHA-256: ${esc(computedHash)}<br/>File: ${esc(filename)} (${fmtSize(buf.byteLength)})<br/>Expires: ${meta.expires_at || 'not set'} | Tier: ${meta.tier || '-'}</div>`;
+
+    dlArea.innerHTML = `<a href="${objUrl}" download="${esc(filename)}" class="btn btn-primary" style="text-decoration:none;display:inline-flex;">
+      ⬇ Download ${esc(filename)}
+    </a>`;
+
+    log('ok', `Restoration complete: ${filename} (${fmtSize(buf.byteLength)})`);
+
+  } catch(e) {
+    log('err', 'Restore failed: ' + e.message);
+    result.innerHTML = `<div class="result-block err">✗ ${esc(e.message)}</div>`;
+  } finally {
+    spin('spin-restore', false);
+    document.getElementById('btn-restore').disabled = false;
+  }
+}
+
+// ─── Audit Log ─────────────────────────────────────────────────────────────────
+function log(type, msg) {
+  const el = document.getElementById('audit-log');
+  const ts = new Date().toTimeString().slice(0,8);
+  const cls = { ok:'log-ok', err:'log-err', warn:'log-warn', info:'log-info' }[type] || 'log-dim';
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.innerHTML = `<span class="log-ts">${ts}</span><span class="${cls}">${esc(msg)}</span>`;
+  el.appendChild(entry);
+  el.scrollTop = el.scrollHeight;
+}
+function clearLog() {
+  document.getElementById('audit-log').innerHTML = '<div class="log-entry"><span class="log-dim">— cleared —</span></div>';
+}
+
+// ─── Utilities ─────────────────────────────────────────────────────────────────
+function v(id) { return (document.getElementById(id)?.value || '').trim(); }
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function fmtSize(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1024*1024) return (n/1024).toFixed(1) + ' KB';
+  return (n/(1024*1024)).toFixed(2) + ' MB';
+}
+function spin(id, on) { document.getElementById(id).style.display = on ? 'inline-block' : 'none'; }
+</script>
+</body>
+</html>
+

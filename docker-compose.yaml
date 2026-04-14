@@ -1,0 +1,40 @@
+version: "3.8"
+
+services:
+  backend:
+    container_name: infisical-backend
+    image: infisical/infisical:v0.159.9
+    restart: unless-stopped
+    ports:
+      - "8008:8080"          # ← Exposed on localhost:8008
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - infisical
+
+  redis:
+    image: redis:alpine
+    container_name: infisical-redis
+    restart: unless-stopped
+    networks:
+      - infisical
+
+  db:
+    image: postgres:14-alpine
+    container_name: infisical-db
+    restart: unless-stopped
+    env_file: .env
+    networks:
+      - infisical
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U infisical"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+networks:
+  infisical:
